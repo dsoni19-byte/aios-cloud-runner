@@ -1,0 +1,62 @@
+name: yt-transcribe
+
+# Timer only. Code and data are fetched at run time from a private repository, and all
+# job output is saved there; this public log shows only success or failure.
+# No pull-request or push trigger: nobody else can start a run.
+
+on:
+  schedule:
+    - cron: "50 1,6,11,16 * * *"   # 07:20, 12:20, 17:20, 22:20 IST
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: yt-transcribe
+  cancel-in-progress: false
+
+jobs:
+  run:
+    # Timed runs stay off until the switch-over (repository variable YT_ENABLED = 1).
+    if: github.event_name == 'workflow_dispatch' || vars.YT_ENABLED == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests
+      - name: fetch
+        env:
+          DATA_REPO: ${{ secrets.DATA_REPO }}
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+        run: |
+          git clone -q --depth 20 "https://x-access-token:${DATA_REPO_TOKEN}@github.com/${DATA_REPO}.git" data >/dev/null 2>&1 \
+            || { echo "fetch failed (check DATA_REPO and DATA_REPO_TOKEN)"; exit 1; }
+      - name: run
+        working-directory: data
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          mkdir -p logs
+          python yt_transcribe.py > logs/yt-transcribe.log 2>&1 || { echo "job failed (details in the private log)"; exit 1; }
+          echo "job finished"
+      - name: save
+        if: always()
+        working-directory: data
+        run: |
+          [ -d .git ] || exit 0
+          git config user.name "yt-transcribe"
+          git config user.email "yt-transcribe@users.noreply.github.com"
+          for p in transcripts state/yt_transcribe.json logs/yt-transcribe.log; do
+            [ -e "$p" ] && git add -f "$p" >/dev/null 2>&1
+          done
+          git diff --cached --quiet && exit 0
+          git commit -q -m "yt-transcribe (public runner): $(date -u +%Y-%m-%dT%H:%MZ)" >/dev/null 2>&1
+          for i in 1 2 3; do
+            git pull -q --rebase --autostash >/dev/null 2>&1 && git push -q >/dev/null 2>&1 && exit 0
+            sleep 5
+          done
+          echo "save failed"; exit 1
