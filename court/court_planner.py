@@ -54,7 +54,7 @@ class Telegram:
                     return reply.read()
             except urllib.error.HTTPError as error:
                 if error.code < 500 and error.code != 429:
-                    error.reason = self.why(error)
+                    error.msg = self.why(error)
                     raise
             except OSError:
                 pass
