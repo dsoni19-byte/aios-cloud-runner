@@ -1,3 +1,3 @@
 # aios-cloud-runner
 
-Scheduled job timers, and the court planner program in `court/`. No data is stored here.
+Scheduled job timers. No code or data is stored here.
