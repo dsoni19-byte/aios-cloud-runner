@@ -39,6 +39,14 @@ class Telegram:
     def __init__(self, token, chat):
         self.token, self.chat = token, chat
 
+    @staticmethod
+    def why(error):
+        """Telegram's own short reason, such as 'chat not found'. It never repeats the message or the key."""
+        try:
+            return str(json.loads(error.read())["description"])[:120]
+        except (ValueError, KeyError, OSError):
+            return "no reason given"
+
     def open(self, request, wait):
         for attempt in range(4):
             try:
@@ -46,6 +54,7 @@ class Telegram:
                     return reply.read()
             except urllib.error.HTTPError as error:
                 if error.code < 500 and error.code != 429:
+                    error.reason = self.why(error)
                     raise
             except OSError:
                 pass
@@ -169,5 +178,7 @@ if __name__ == "__main__":
         main()
     except Stop as problem:
         sys.exit(f"stopped: {problem}")
+    except urllib.error.HTTPError as problem:
+        sys.exit(f"stopped: Telegram refused ({problem.code}: {problem.reason})")
     except Exception as problem:  # the public log must not show case details, so only the kind of error
         sys.exit(f"stopped: {type(problem).__name__}")
